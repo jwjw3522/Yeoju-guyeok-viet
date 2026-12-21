@@ -6,22 +6,23 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
-:root{--bg:#eef2ef;--card:#fff;--ink:#17261f;--line:#cfd9d3;--go:#12664f;--on:#fff}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101713;--card:#1a241e;--ink:#e6efe9;--line:#31423a;--go:#4fbf9b;--on:#08150f}}
+:root{--bg:#f5f3fa;--card:#fff;--ink:#221c35;--line:#d9d2ea;--go:#5b3fa6;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141120;--card:#1f1a30;--ink:#ece8f7;--line:#3a3254;--go:#b7a2f5;--on:#171126}}
 *{box-sizing:border-box}body{margin:0 auto;max-width:860px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 h1{font-size:22px;margin:0 0 8px}h2{font-size:18px;margin:20px 0 6px}
 #msg{position:fixed;left:12px;right:12px;bottom:12px;margin:0;padding:10px;text-align:center;background:var(--ink);color:var(--bg);border-radius:8px;z-index:1000;pointer-events:none}#msg:empty{display:none}
-#map{height:60vh;border-radius:8px;z-index:0}
-#next{background:#1c4f9c;color:#fff;border-radius:8px;padding:14px;margin:10px 0;font-size:20px;font-weight:700}
+#map .leaflet-control-layers{color:#111}#map{height:60vh;border-radius:8px;z-index:0}
+#next{background:#3b2a7a;color:#fff;border-radius:8px;padding:14px;margin:10px 0;font-size:20px;font-weight:700}
 .row{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:8px;overflow-wrap:anywhere}
 a{color:inherit;display:inline-block;margin-right:14px;font-size:15px}
 button,select{font:inherit;font-size:14px;padding:8px 12px;margin:6px 4px 0 0;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 button.on{background:var(--go);color:var(--on)}
 input,textarea{font:inherit;width:100%;padding:9px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
-.pin{background:#12664f;color:#fff;border:2px solid #fff;border-radius:50%;text-align:center;font:700 13px/24px system-ui}
-.pin.done{background:#777}.pin.next{background:#c62828;transform:scale(1.4)}
+.pin{background:#5b3fa6;color:#fff;border:2px solid #fff;border-radius:50%;text-align:center;font:700 13px/24px system-ui}
+.pin.done{background:#777}.pin.next{background:#e8590c;transform:scale(1.4)}
 </style></head><body>
-<h1>우리 구역</h1>
+<div style="display:flex;justify-content:space-between;align-items:center"><h1>우리 구역</h1><button id="adminBtn">관리자</button></div>
+<div id="adminBox" hidden><div class="row"><b>관리자</b><input id="apw" type="password" placeholder="관리자 비밀번호"><button id="ago">관리자로 들어가기</button></div></div>
 <p id="msg" role="status"></p>
 <div id="login">
 <div class="row"><b>팀원</b><input id="name" placeholder="이름"><input id="pw" type="password" placeholder="비밀번호"><button class="on" id="go">들어가기</button></div>
@@ -40,13 +41,14 @@ input,textarea{font:inherit;width:100%;padding:9px;margin-top:8px;border:1px sol
 </div>
 <div id="next"></div><div id="map"></div><div id="list"></div>
 </div>
-<div id="adminBox" style="margin-top:40px">
-<div class="row"><b>관리자</b><input id="apw" type="password" placeholder="관리자 비밀번호"><button id="ago">관리자로 들어가기</button></div>
-</div>
 <script>
 const URL_ = 'https://script.google.com/macros/s/AKfycbzzG6dCYT1vmWy9LRrfUzHq2zb7R4-PGheE2yVTJQNjFBGNmrBmxIhSctisclRd4MPhxQ/exec';
+const NAVER_ID = ''; // 네이버 클라우드 Maps의 Client ID
+if (NAVER_ID) document.write('<script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=' + NAVER_ID + '"><\/script>');
+window.navermap_authFailure = () => { document.getElementById('map').textContent = '네이버 지도 인증에 실패했어요. ID와 등록한 사이트 주소를 확인하세요.'; };
 const $ = id => document.getElementById(id);
 let auth = null, D = {rows: []}, busy = 0, chain = Promise.resolve(), map, layer, placing = '', fitted = '';
+const sure = t => confirm(t) && confirm('한 번 더 확인할게요. 되돌릴 수 없어요.\n' + t);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const btn = (data, t, on) => `<button ${data} class="${on ? 'on' : ''}">${t}</button>`;
 const maps = a => `<a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(a)}">네이버 지도</a><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a)}">구글 지도</a>`;
@@ -56,7 +58,7 @@ let shown = '';
 function show() {
   $('login').hidden = true; $('app').hidden = false;
   const admin = auth.role === 'admin';
-  $('admin').hidden = !admin; $('adminBox').hidden = admin;
+  $('admin').hidden = !admin; $('adminBtn').hidden = admin; $('adminBox').hidden = true;
   draw();
 }
 function call(data = {}) {
@@ -89,7 +91,7 @@ function call(data = {}) {
 function logout() {
   auth = null; D = {rows: []}; fitted = ''; placing = '';
   try { localStorage.removeItem('who'); localStorage.removeItem('data'); } catch (e) {}
-  shown = ''; $('app').hidden = true; $('login').hidden = false; $('adminBox').hidden = false; $('list').innerHTML = $('next').innerHTML = '';
+  shown = ''; $('app').hidden = true; $('login').hidden = false; $('adminBox').hidden = true; $('adminBtn').hidden = false; $('list').innerHTML = $('next').innerHTML = '';
   if (layer) layer.clearLayers();
 }
 function draw() {
@@ -118,11 +120,38 @@ ${admin ? b('up','',0,'위로') + b('down','',0,'아래로') + b('pin','',placin
   }).join('');
   drawMap(rows, n, zone);
 }
+function drawNaver(rows, n, zone) {
+  const N = naver.maps;
+  if (!map) {
+    map = new N.Map('map', {center: new N.LatLng(37.298, 127.637), zoom: 12});
+    layer = {list: [], clearLayers() { this.list.forEach(m => m.setMap(null)); this.list = []; }};
+    N.Event.addListener(map, 'click', e => { if (!placing) return; const id = placing; placing = ''; call({action: 'pin', id, lat: e.coord.lat(), lng: e.coord.lng()}); });
+  }
+  layer.clearLayers();
+  const pts = [], info = new N.InfoWindow({content: ''});
+  rows.forEach((r, i) => {
+    if (!r.lat) return;
+    const p = new N.LatLng(+r.lat, +r.lng); pts.push(p);
+    const cls = 'pin' + (r.s ? ' done' : i === n ? ' next' : '');
+    const m = new N.Marker({position: p, map, icon: {content: `<div class="${cls}" style="width:28px;height:28px">${i + 1}</div>`, anchor: new N.Point(14, 14)}});
+    N.Event.addListener(m, 'click', () => { info.setContent(`<div style="padding:8px;color:#000">${i + 1}. ${esc(r.a)}<br>${maps(r.a)}</div>`); info.open(map, m); });
+    layer.list.push(m, info);
+  });
+  const key = zone + pts.length;
+  if (pts.length && key !== fitted) {
+    if (pts.length === 1) { map.setCenter(pts[0]); map.setZoom(16); }
+    else { const b = new N.LatLngBounds(pts[0], pts[0]); pts.forEach(p => b.extend(p)); map.fitBounds(b); }
+    fitted = key;
+  }
+}
 function drawMap(rows, n, zone) {
+  if (NAVER_ID && window.naver && naver.maps) return drawNaver(rows, n, zone);
   if (!window.L) { $('map').textContent = '지도를 불러오지 못했어요.'; return; }
   if (!map) {
     map = L.map('map').setView([37.298, 127.637], 12);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap'}).addTo(map);
+    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, maxNativeZoom: 17, attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics'}).addTo(map);
+    const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap'});
+    L.control.layers({'위성지도': sat, '일반지도': street}, null, {collapsed: false}).addTo(map);
     layer = L.layerGroup().addTo(map);
     map.on('click', e => { if (!placing) return; const id = placing; placing = ''; call({action: 'pin', id, lat: e.latlng.lat, lng: e.latlng.lng}); });
   }
@@ -146,7 +175,7 @@ $('list').onclick = e => {
     const i = D.rows.indexOf(x), j = D.rows.indexOf(y); D.rows[i] = y; D.rows[j] = x; shown = ''; draw();
     return call({action: 'move', id, dir});
   }
-  if (k === 'del') { if (confirm('이 주소를 삭제할까요?')) { D.rows = D.rows.filter(r => r !== x); shown = ''; draw(); call({action: 'del', id}); } return; }
+  if (k === 'del') { if (sure('이 주소를 삭제할까요?')) { D.rows = D.rows.filter(r => r !== x); shown = ''; draw(); call({action: 'del', id}); } return; }
   if (k === 'pin') { placing = id; $('msg').textContent = '지도에서 정확한 위치를 누르세요'; return $('map').scrollIntoView(); }
   const value = k === 's' ? (x.s === v ? '' : v) : (x[k] ? '' : '1');
   x[k] = value; shown = ''; draw(); call({action: 'set', id, key: k, value});
@@ -158,7 +187,7 @@ $('list').onchange = e => {
 const saveTeams = () => { shown = ''; draw(); call({action: 'teams', teams: D.teams}); };
 $('teams').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.remove !== undefined) D.teams.splice(+b.dataset.remove, 1);
+  if (b.dataset.remove !== undefined) { if (!sure((+b.dataset.remove + 1) + '팀을 삭제할까요?')) return; D.teams.splice(+b.dataset.remove, 1); }
   else {
     const t = D.teams[+b.dataset.team], n = b.dataset.name, had = t.members.includes(n);
     D.teams.forEach(o => o.members = o.members.filter(m => m !== n));
@@ -168,10 +197,10 @@ $('teams').onclick = e => {
 };
 $('teams').onchange = e => { D.teams[+e.target.dataset.team].zone = e.target.value; saveTeams(); };
 $('addTeam').onclick = () => { D.teams.push({members: [], zone: ''}); saveTeams(); };
-$('clearTeams').onclick = () => { if (confirm('팀을 모두 비울까요?')) { D.teams = []; saveTeams(); } };
+$('clearTeams').onclick = () => { if (sure('팀을 모두 비울까요?')) { D.teams = []; saveTeams(); } };
 $('addName').onclick = () => { const n = $('newName').value.trim(); if (n) { $('newName').value = ''; call({action: 'names', list: [...D.names, n]}); } };
-$('names').onclick = e => { const n = e.target.dataset.del; if (n && confirm(n + ' 님을 명단에서 뺄까요?')) call({action: 'names', list: D.names.filter(m => m !== n)}); };
-$('savePw').onclick = () => { const v = $('teamPw').value.trim(); if (v) call({action: 'teamPw', value: v}); };
+$('names').onclick = e => { const n = e.target.dataset.del; if (n && sure(n + ' 님을 명단에서 뺄까요?')) call({action: 'names', list: D.names.filter(m => m !== n)}); };
+$('savePw').onclick = () => { const v = $('teamPw').value.trim(); if (v && sure('공통 비밀번호를 바꿀까요? 팀원은 다시 로그인해야 해요.')) call({action: 'teamPw', value: v}); };
 $('file').onchange = async e => { if (e.target.files[0]) $('addr').value = await e.target.files[0].text(); };
 $('addBtn').onclick = async () => {
   const zone = $('zoneName').value.trim(), list = $('addr').value.split('\n').map(s => s.trim()).filter(Boolean);
@@ -180,8 +209,9 @@ $('addBtn').onclick = async () => {
   if (await call({action: 'add', zone, list})) $('addr').value = '';
 };
 $('zone').onchange = draw;
-$('sort').onclick = () => { if (confirm('직접 바꾼 순서가 사라져요. 정렬할까요?')) call({action: 'sort', zone: $('zone').value}); };
-$('reset').onclick = () => { if (confirm('이 구역의 방문 표시를 지울까요?')) call({action: 'reset', zone: $('zone').value}); };
+$('sort').onclick = () => { if (sure('직접 바꾼 순서가 사라져요. 정렬할까요?')) call({action: 'sort', zone: $('zone').value}); };
+$('reset').onclick = () => { if (sure('이 구역의 방문 표시를 지울까요?')) call({action: 'reset', zone: $('zone').value}); };
+$('adminBtn').onclick = () => { $('adminBox').hidden = !$('adminBox').hidden; if (!$('adminBox').hidden) $('apw').focus(); };
 $('go').onclick = () => { auth = {name: $('name').value.trim(), pw: $('pw').value.trim()}; call(); };
 $('ago').onclick = () => { auth = {role: 'admin', pw: $('apw').value}; $('apw').value = ''; call(); };
 $('reload').onclick = () => call();
