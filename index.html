@@ -3,68 +3,158 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>우리 구역</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
 :root{--bg:#eef2ef;--card:#fff;--ink:#17261f;--line:#cfd9d3;--go:#12664f;--on:#fff}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101713;--card:#1a241e;--ink:#e6efe9;--line:#31423a;--go:#4fbf9b;--on:#08150f}}
-*{box-sizing:border-box}body{margin:0 auto;max-width:560px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-h1{font-size:22px;margin:0}
-#next{background:#1c4f9c;color:#fff;border-radius:8px;padding:16px;margin:12px 0;font-size:20px;font-weight:700}
+*{box-sizing:border-box}body{margin:0 auto;max-width:860px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+h1{font-size:22px;margin:0 0 8px}h2{font-size:18px;margin:20px 0 6px}
+#map{height:60vh;border-radius:8px;z-index:0}
+#next{background:#1c4f9c;color:#fff;border-radius:8px;padding:14px;margin:10px 0;font-size:20px;font-weight:700}
 .row{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:8px;overflow-wrap:anywhere}
 a{color:inherit;display:inline-block;margin-right:14px;font-size:15px}
-button{font:inherit;font-size:14px;padding:7px 12px;margin:6px 4px 0 0;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button,select{font:inherit;font-size:14px;padding:8px 12px;margin:6px 4px 0 0;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 button.on{background:var(--go);color:var(--on)}
 input,textarea{font:inherit;width:100%;padding:9px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.pin{background:#12664f;color:#fff;border:2px solid #fff;border-radius:50%;text-align:center;font:700 13px/24px system-ui}
+.pin.done{background:#777}.pin.next{background:#c62828;transform:scale(1.4)}
 </style></head><body>
 <h1>우리 구역</h1>
-<div id="login"><input id="name" placeholder="이름"><input id="pw" type="password" placeholder="비밀번호"><button id="go">들어가기</button></div>
 <p id="msg" role="status"></p>
+<div id="login">
+<div class="row"><b>팀원</b><input id="name" placeholder="이름"><input id="pw" type="password" placeholder="비밀번호"><button class="on" id="go">들어가기</button></div>
+<div class="row"><b>관리자</b><input id="apw" type="password" placeholder="관리자 비밀번호"><button id="ago">관리자로 들어가기</button></div>
+</div>
 <div id="app" hidden>
-<div id="count"></div><button id="reload">새로고침</button>
-<div id="next"></div><div id="list"></div>
-<textarea id="add" rows="4" placeholder="추가할 주소 (한 줄에 하나씩)"></textarea><button id="addBtn">주소 추가</button>
+<div id="info"></div>
+<button id="reload">새로고침</button><button id="logout">나가기</button>
+<div id="admin" hidden>
+<h2>이름 명단</h2><div id="names"></div><input id="newName" placeholder="새 이름"><button id="addName">이름 추가</button>
+<h2>팀원 공통 비밀번호</h2><input id="teamPw"><button id="savePw">비밀번호 저장</button>
+<h2>오늘의 팀</h2><div id="teams"></div><button id="addTeam">팀 추가</button><button id="clearTeams">팀 모두 비우기</button>
+<h2>구역 주소 추가</h2><input id="zoneName" placeholder="구역 이름 (예: 1구역)">
+<textarea id="addr" rows="4" placeholder="한 줄에 주소 하나씩. 첫 줄이 출발점이에요."></textarea>
+<input id="file" type="file" accept=".txt,.csv"><button class="on" id="addBtn">주소 저장</button>
+<h2>구역 보기</h2><select id="zone"></select><button id="sort">가까운 순 정렬</button><button id="reset">방문 기록 초기화</button>
+</div>
+<div id="next"></div><div id="map"></div><div id="list"></div>
 </div>
 <script>
 const URL_ = 'https://script.google.com/macros/s/AKfycbzzG6dCYT1vmWy9LRrfUzHq2zb7R4-PGheE2yVTJQNjFBGNmrBmxIhSctisclRd4MPhxQ/exec';
 const $ = id => document.getElementById(id);
-let name = '', pw = '', rows = [], busy = 0, chain = Promise.resolve();
-try { name = localStorage.getItem('name') || ''; pw = localStorage.getItem('pw') || ''; } catch (e) {}
-function call(data) {
-  busy++; $('msg').textContent = '불러오는 중…';
+let auth = null, D = {rows: []}, busy = 0, chain = Promise.resolve(), map, layer, placing = '', fitted = '';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const btn = (data, t, on) => `<button ${data} class="${on ? 'on' : ''}">${t}</button>`;
+const maps = a => `<a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(a)}">네이버 지도</a><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a)}">구글 지도</a>`;
+function call(data = {}) {
+  const who = auth; busy++; $('msg').textContent = '처리 중…';
   return chain = chain.then(async () => {
     try {
-      const r = await (await fetch(URL_, {method: 'POST', body: JSON.stringify({name, pw, ...data})})).json();
-      if (r.error) { $('msg').textContent = r.error; $('login').hidden = false; $('app').hidden = true; $('list').innerHTML = ''; $('next').innerHTML = ''; return false; }
-      rows = r.rows; try { localStorage.setItem('name', name); localStorage.setItem('pw', pw); } catch (e) {}
-      $('login').hidden = true; $('app').hidden = false; $('msg').textContent = ''; draw(); return true;
-    } catch (e) { $('msg').textContent = '연결에 실패했어요. 저장이 안 됐을 수 있으니 새로고침해 확인하세요.'; return false; }
+      if (who !== auth) return false;
+      const r = await (await fetch(URL_, {method: 'POST', body: JSON.stringify({...who, ...data})})).json();
+      if (who !== auth) return false;
+      if (r.error) { if (/비밀번호/.test(r.error)) logout(); $('msg').textContent = r.error; return false; }
+      D = r; $('msg').textContent = '';
+      if (who.role !== 'admin') try { localStorage.setItem('who', JSON.stringify(who)); } catch (e) {}
+      $('login').hidden = true; $('app').hidden = false; $('admin').hidden = who.role !== 'admin';
+      draw(); return true;
+    } catch (e) { $('msg').textContent = '연결에 실패했어요. 새로고침해서 저장됐는지 확인하세요.'; return false; }
     finally { busy--; }
   });
 }
-const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const maps = a => `<a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(a)}">네이버 지도</a><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a)}">구글 지도</a>`;
-const btn = (x, k, v, on, t) => `<button data-id="${x.id}" data-k="${k}" data-v="${v}" class="${on ? 'on' : ''}">${t}</button>`;
+function logout() {
+  auth = null; D = {rows: []}; fitted = ''; placing = '';
+  try { localStorage.removeItem('who'); } catch (e) {}
+  $('app').hidden = true; $('login').hidden = false; $('list').innerHTML = $('next').innerHTML = '';
+  if (layer) layer.clearLayers();
+}
 function draw() {
-  const n = rows.findIndex(x => !x.s);
-  $('count').textContent = `${rows.length}곳 중 ${rows.filter(x => x.s).length}곳 방문, 베트남인 ${rows.filter(x => x.s === 'yes').length}곳`;
-  $('next').innerHTML = n < 0 ? (rows.length ? '모두 방문했어요' : '주소를 추가하세요') : `다음 주소 (${n + 1}번)<br>${esc(rows[n].a)}<br>${maps(rows[n].a)}`;
-  $('list').innerHTML = rows.map((x, i) => `<div class="row"><b>${i + 1}. ${esc(x.a)}</b><br>${maps(x.a)}<br>
-${btn(x,'s','yes',x.s==='yes','베트남인 있음')}${btn(x,'s','no',x.s==='no','없음')}${btn(x,'s','away',x.s==='away','부재중')}
-${x.s === 'yes' ? '<br>' + btn(x,'m','',x.m,'남성') + btn(x,'f','',x.f,'여성') : ''}
-<input data-id="${x.id}" value="${esc(x.memo)}" placeholder="메모"></div>`).join('');
+  const admin = auth.role === 'admin';
+  let zone = D.team ? D.team.zone : '';
+  if (admin) {
+    const zones = [...new Set(D.rows.map(r => r.zone))];
+    zone = zones.includes($('zone').value) ? $('zone').value : zones[0] || '';
+    $('zone').innerHTML = zones.map(z => `<option ${z === zone ? 'selected' : ''}>${esc(z)}</option>`).join('');
+    $('names').innerHTML = D.names.map(n => btn(`data-del="${esc(n)}"`, esc(n) + ' ✕')).join('');
+    if (document.activeElement !== $('teamPw')) $('teamPw').value = D.teamPw;
+    $('teams').innerHTML = D.teams.map((t, i) => `<div class="row"><b>${i + 1}팀 (${t.members.length}명)</b><br>
+<select data-team="${i}"><option value="">구역 선택</option>${zones.map(z => `<option ${z === t.zone ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select><br>
+${D.names.map(n => btn(`data-team="${i}" data-name="${esc(n)}"`, esc(n), t.members.includes(n))).join('')}<br>${btn(`data-remove="${i}"`, '팀 삭제')}</div>`).join('');
+  }
+  const rows = D.rows.filter(r => r.zone === zone), n = rows.findIndex(r => !r.s);
+  $('info').textContent = admin ? '관리자' : D.team ? `${zone || '구역 미배정'} · 팀원: ${D.team.members.join(', ')}` : '아직 팀이 배정되지 않았어요';
+  $('next').innerHTML = n < 0 ? (rows.length ? '모두 방문했어요' : '표시할 주소가 없어요') : `다음 주소 (${n + 1}번)<br>${esc(rows[n].a)}<br>${maps(rows[n].a)}`;
+  $('list').innerHTML = rows.map((x, i) => {
+    const b = (k, v, on, t) => btn(`data-id="${x.id}" data-k="${k}" data-v="${v}"`, t, on);
+    return `<div class="row"><b>${i + 1}. ${esc(x.a)}</b>${x.lat ? '' : ' (지도 위치 없음)'}<br>${maps(x.a)}<br>
+${b('s','yes',x.s==='yes','베트남인 있음')}${b('s','no',x.s==='no','없음')}${b('s','away',x.s==='away','부재중')}
+${x.s === 'yes' ? '<br>' + b('m','',x.m,'남성') + b('f','',x.f,'여성') : ''}
+<input data-id="${x.id}" value="${esc(x.memo)}" placeholder="메모">
+${admin ? b('up','',0,'위로') + b('down','',0,'아래로') + b('pin','',placing===x.id,'핀 옮기기') + b('del','',0,'삭제') : ''}</div>`;
+  }).join('');
+  drawMap(rows, n, zone);
+}
+function drawMap(rows, n, zone) {
+  if (!window.L) { $('map').textContent = '지도를 불러오지 못했어요.'; return; }
+  if (!map) {
+    map = L.map('map').setView([37.298, 127.637], 12);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap'}).addTo(map);
+    layer = L.layerGroup().addTo(map);
+    map.on('click', e => { if (!placing) return; const id = placing; placing = ''; call({action: 'pin', id, lat: e.latlng.lat, lng: e.latlng.lng}); });
+  }
+  map.invalidateSize(); layer.clearLayers();
+  const pts = [];
+  rows.forEach((r, i) => {
+    if (!r.lat) return;
+    const p = [+r.lat, +r.lng]; pts.push(p);
+    L.marker(p, {icon: L.divIcon({className: 'pin' + (r.s ? ' done' : i === n ? ' next' : ''), html: i + 1, iconSize: [28, 28]})})
+      .bindPopup(`${i + 1}. ${esc(r.a)}<br>${maps(r.a)}`).addTo(layer);
+  });
+  const key = zone + pts.length;
+  if (pts.length && key !== fitted) { map.fitBounds(pts, {padding: [30, 30], maxZoom: 16}); fitted = key; }
 }
 $('list').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  const {id, k, v} = b.dataset, x = rows.find(r => r.id === id);
-  const value = k === 's' ? (x.s === v ? '' : v) : (x[k] ? '' : '1');
-  call({action: 'set', id, key: k, value});
+  const {id, k, v} = b.dataset, x = D.rows.find(r => r.id === id);
+  if (k === 'up' || k === 'down') return call({action: 'move', id, dir: k === 'up' ? -1 : 1});
+  if (k === 'del') return confirm('이 주소를 삭제할까요?') && call({action: 'del', id});
+  if (k === 'pin') { placing = id; $('msg').textContent = '지도에서 정확한 위치를 누르세요'; return $('map').scrollIntoView(); }
+  call({action: 'set', id, key: k, value: k === 's' ? (x.s === v ? '' : v) : (x[k] ? '' : '1')});
 };
 $('list').onchange = e => call({action: 'set', id: e.target.dataset.id, key: 'memo', value: e.target.value});
-$('go').onclick = () => { name = $('name').value.trim(); pw = $('pw').value.trim(); call({}); };
-$('reload').onclick = () => call({});
-$('addBtn').onclick = async () => {
-  const list = $('add').value.split('\n').map(s => s.trim()).filter(Boolean);
-  if (await call({action: 'add', list})) $('add').value = '';
+const saveTeams = () => { draw(); call({action: 'teams', teams: D.teams}); };
+$('teams').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.remove !== undefined) D.teams.splice(+b.dataset.remove, 1);
+  else {
+    const t = D.teams[+b.dataset.team], n = b.dataset.name, had = t.members.includes(n);
+    D.teams.forEach(o => o.members = o.members.filter(m => m !== n));
+    if (!had) t.members.push(n);
+  }
+  saveTeams();
 };
-setInterval(() => { if (!$('app').hidden && !busy && document.activeElement.tagName !== 'INPUT') call({}); }, 30000);
-if (pw) call({});
+$('teams').onchange = e => { D.teams[+e.target.dataset.team].zone = e.target.value; saveTeams(); };
+$('addTeam').onclick = () => { D.teams.push({members: [], zone: ''}); saveTeams(); };
+$('clearTeams').onclick = () => { if (confirm('팀을 모두 비울까요?')) { D.teams = []; saveTeams(); } };
+$('addName').onclick = () => { const n = $('newName').value.trim(); if (n) { $('newName').value = ''; call({action: 'names', list: [...D.names, n]}); } };
+$('names').onclick = e => { const n = e.target.dataset.del; if (n && confirm(n + ' 님을 명단에서 뺄까요?')) call({action: 'names', list: D.names.filter(m => m !== n)}); };
+$('savePw').onclick = () => { const v = $('teamPw').value.trim(); if (v) call({action: 'teamPw', value: v}); };
+$('file').onchange = async e => { if (e.target.files[0]) $('addr').value = await e.target.files[0].text(); };
+$('addBtn').onclick = async () => {
+  const zone = $('zoneName').value.trim(), list = $('addr').value.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!zone || !list.length) return $('msg').textContent = '구역 이름과 주소를 적어 주세요';
+  if (list.length > 50) return $('msg').textContent = '한 번에 50개까지 저장할 수 있어요';
+  if (await call({action: 'add', zone, list})) $('addr').value = '';
+};
+$('zone').onchange = draw;
+$('sort').onclick = () => { if (confirm('직접 바꾼 순서가 사라져요. 정렬할까요?')) call({action: 'sort', zone: $('zone').value}); };
+$('reset').onclick = () => { if (confirm('이 구역의 방문 표시를 지울까요?')) call({action: 'reset', zone: $('zone').value}); };
+$('go').onclick = () => { auth = {name: $('name').value.trim(), pw: $('pw').value.trim()}; call(); };
+$('ago').onclick = () => { auth = {role: 'admin', pw: $('apw').value}; $('apw').value = ''; call(); };
+$('reload').onclick = () => call();
+$('logout').onclick = () => { logout(); $('msg').textContent = ''; };
+setInterval(() => { if (auth && !busy && !placing && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) call(); }, 30000);
+try { auth = JSON.parse(localStorage.getItem('who')); } catch (e) {}
+if (auth) call();
 </script></body></html>
