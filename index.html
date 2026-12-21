@@ -49,6 +49,7 @@ window.navermap_authFailure = () => { document.getElementById('map').textContent
 const $ = id => document.getElementById(id);
 let auth = null, D = {rows: []}, busy = 0, chain = Promise.resolve(), map, layer, placing = '', fitted = '';
 const sure = t => confirm(t) && confirm('한 번 더 확인할게요. 되돌릴 수 없어요.\n' + t);
+const lot = a => (a.match(/(?:리|동|가|로|길)\s*(산?\s*\d+(?:-\d+)?)/) || [])[1] || (a.match(/\d+(?:-\d+)?/g) || ['']).pop();
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const btn = (data, t, on) => `<button ${data} class="${on ? 'on' : ''}">${t}</button>`;
 const maps = a => `<a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(a)}">네이버 지도</a><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a)}">구글 지도</a>`;
@@ -133,7 +134,7 @@ function drawNaver(rows, n, zone) {
     if (!r.lat) return;
     const p = new N.LatLng(+r.lat, +r.lng); pts.push(p);
     const cls = 'pin' + (r.s ? ' done' : i === n ? ' next' : '');
-    const m = new N.Marker({position: p, map, icon: {content: `<div class="${cls}" style="width:28px;height:28px">${i + 1}</div>`, anchor: new N.Point(14, 14)}});
+    const m = new N.Marker({position: p, map, icon: {content: `<div class="${cls}" style="width:28px;height:28px">${i + 1}</div><div style="position:absolute;left:34px;top:3px;white-space:nowrap;background:#fff;color:#111;padding:0 5px;border-radius:4px;font-size:13px">${esc(lot(r.a))}</div>`, anchor: new N.Point(14, 14)}});
     N.Event.addListener(m, 'click', () => { info.setContent(`<div style="padding:8px;color:#000">${i + 1}. ${esc(r.a)}<br>${maps(r.a)}</div>`); info.open(map, m); });
     layer.list.push(m, info);
   });
@@ -161,7 +162,7 @@ function drawMap(rows, n, zone) {
     if (!r.lat) return;
     const p = [+r.lat, +r.lng]; pts.push(p);
     L.marker(p, {icon: L.divIcon({className: 'pin' + (r.s ? ' done' : i === n ? ' next' : ''), html: i + 1, iconSize: [28, 28]})})
-      .bindPopup(`${i + 1}. ${esc(r.a)}<br>${maps(r.a)}`).addTo(layer);
+      .bindPopup(`${i + 1}. ${esc(r.a)}<br>${maps(r.a)}`).bindTooltip(esc(lot(r.a)), {permanent: true, direction: 'right', offset: [12, 0]}).addTo(layer);
   });
   const key = zone + pts.length;
   if (pts.length && key !== fitted) { map.fitBounds(pts, {padding: [30, 30], maxZoom: 16}); fitted = key; }
