@@ -14,7 +14,8 @@ h1{font-size:22px;margin:0}h2{font-size:18px;margin:20px 0 6px}
 #msg{position:fixed;left:12px;right:12px;bottom:12px;margin:0;padding:10px;text-align:center;background:var(--ink);color:var(--bg);border-radius:8px;z-index:1000;pointer-events:none}#msg:empty{display:none}
 #map{width:220px;height:220px;max-width:100%;border-radius:8px;z-index:0}#mapWrap.big #map{width:100%;height:75vh}
 #mapWrap{margin:12px 0}#map .leaflet-control-layers{color:#111}
-#next{background:#3b2a7a;color:#fff;border-radius:8px;padding:14px;margin:10px 0;font-size:20px;font-weight:700}
+.row.d{opacity:.55}.row.nx{background:#fff1e6;border:3px solid #e8590c;color:#7a2e00}.tag{display:inline-block;font-size:12px;background:#e8590c;color:#fff;border-radius:6px;padding:2px 8px;margin-bottom:4px}
+@media(prefers-color-scheme:dark){.row.nx{background:#3a1d0a;color:#ffd8bd}}
 .row{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:8px;overflow-wrap:anywhere}
 .team{display:flex;gap:12px;flex-wrap:wrap}.team>div{flex:1;min-width:230px}.tl{font-size:14px;border-left:3px solid var(--line);padding-left:10px}
 a{color:inherit;display:inline-block;margin-right:14px;font-size:15px}
@@ -42,7 +43,6 @@ small{opacity:.8}
 <input id="file" type="file" accept=".txt,.csv"><button class="ok" id="addBtn">주소 저장</button>
 <h2>구역 보기</h2><select id="zone"></select><button class="mv" id="sort">가까운 순 정렬</button><button class="del" id="reset">방문 기록 초기화</button><button class="del" id="delZone">구역 삭제</button>
 </div>
-<div id="next"></div>
 <div id="mapWrap"><button class="mv" id="big">지도 크게 보기</button><div id="map"></div></div>
 <div id="list"></div>
 </div>
@@ -107,7 +107,7 @@ function logout() {
   auth = null; D = {rows: []}; fitted = ''; placing = ''; shown = '';
   try { localStorage.removeItem('who'); localStorage.removeItem('data'); } catch (e) {}
   $('app').hidden = true; $('login').hidden = false; $('adminBtn').hidden = false; $('adminBox').hidden = true;
-  $('list').innerHTML = $('next').innerHTML = ''; if (layer) layer.clearLayers();
+  $('list').innerHTML = ''; if (layer) layer.clearLayers();
 }
 function zoneSel(t, i, zones) {
   return `<select data-team="${t}" data-zi="${i}"><option value="">구역 ${i + 1} 선택</option>${zones.map(z => `<option ${z === D.teams[t].zones[i] ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select>`;
@@ -128,12 +128,11 @@ ${D.names.map(n => btn(`data-team="${i}" data-name="${esc(n)}"`, esc(n), t.membe
   }
   const n = rows.findIndex(r => !r.s);
   $('info').textContent = admin ? '관리자' : D.team ? `${zone || '구역 미배정'} · 팀원: ${D.team.members.join(', ')}` : '아직 팀이 배정되지 않았어요';
-  $('next').innerHTML = n < 0 ? (rows.length ? '모두 방문했어요' : '표시할 주소가 없어요') : `다음 (${n + 1}번)<br>${esc(ttl(rows[n]))}${rows[n].t ? '<br><small>' + esc(rows[n].a) + '</small>' : ''}<br>${maps(rows[n].a)}`;
   let prev = '';
   $('list').innerHTML = rows.map((x, i) => {
     const b = (k, v, on, t, c) => btn(`data-id="${x.id}" data-k="${k}" data-v="${v}"`, t, on ? 'on' : c || '');
     const head = !admin && x.zone !== prev ? `<h2>${esc(x.zone)}</h2>` : ''; prev = x.zone;
-    return head + `<div class="row"><b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(x.a) : ''}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
+    return head + `<div class="row${x.s ? ' d' : i === n ? ' nx' : ''}">${i === n ? '<span class="tag">다음</span><br>' : ''}<b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(x.a) : ''}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
 ${b('s','yes',x.s==='yes','베트남인 있음')}${b('s','no',x.s==='no','없음')}${b('s','away',x.s==='away','부재중')}
 ${x.s === 'yes' ? ['m', '남성', 'f', '여성'].map((v, i, a) => i % 2 ? '' : `<div class="st"><span>${a[i + 1]}</span><span>${b(v,'-1',0,'−')}<span class="n">${num(x[v])}</span>${b(v,'1',0,'+')}</span></div>`).join('') : ''}
 <input data-id="${x.id}" value="${esc(x.memo)}" placeholder="메모">
