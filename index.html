@@ -34,11 +34,11 @@ small{opacity:.8}
 <p id="msg" role="status"></p>
 <div id="login"><div class="row"><b>팀원</b><input id="name" placeholder="이름"><input id="pw" type="password" placeholder="비밀번호"><button class="on" id="go">들어가기</button></div></div>
 <div id="app" hidden>
-<div id="info"></div><button id="logout">나가기</button>
+<div id="info"></div><button id="logout">나가기</button><button class="mv" id="pwBtn" hidden>비밀번호</button>
+<div id="pwCur" hidden></div>
+<div id="pwBox" class="row" hidden><b>공통 비밀번호</b><input id="teamPw" placeholder="새 비밀번호"><button class="ok" id="savePw">저장</button><button id="cancelPw">취소</button></div>
 <div id="admin" hidden>
 <h2>전도인</h2><div id="names"></div><input id="newName" placeholder="전도인 이름"><button class="ok" id="addName">전도인 추가</button>
-<h2>공통 비밀번호</h2><div class="row"><b id="pwView">••••••</b><br><button class="mv" id="pwSee">보기</button><button class="on" id="pwChange">변경</button></div>
-<div id="pwEdit" hidden><input id="teamPw" placeholder="새 비밀번호"><button class="ok" id="savePw">비밀번호 저장</button><button id="cancelPw">취소</button></div>
 <h2>오늘의 팀</h2><div id="teams"></div><button class="ok" id="addTeam">팀 추가</button><button class="del" id="clearTeams">팀 모두 비우기</button>
 <h2>구역 주소 추가</h2><input id="zoneName" placeholder="구역 이름 (예: 1구역)">
 <textarea id="addr" rows="6" placeholder="상호명 (없으면 생략)&#10;주소 (101동 203호)&#10;&#10;다음 상호명&#10;다음 주소&#10;(동호수는 괄호 안에 적어요. 첫 곳이 출발점이에요)"></textarea>
@@ -91,7 +91,7 @@ function zoneRec(z) {
 }
 function show() {
   const admin = auth.role === 'admin';
-  $('login').hidden = true; $('app').hidden = false; $('admin').hidden = !admin;
+  $('login').hidden = true; $('app').hidden = false; $('admin').hidden = !admin; $('pwBtn').hidden = $('pwCur').hidden = !admin; if (!admin) $('pwBox').hidden = true;
   $('adminBtn').hidden = admin; $('adminBox').hidden = true; document.body.classList.toggle('adm', admin);
   if (admin) $('app').insertBefore($('mapWrap'), $('list')); else $('app').appendChild($('mapWrap'));
   draw();
@@ -126,7 +126,7 @@ function call(data = {}) {
 function logout() {
   auth = null; D = {rows: []}; fitted = ''; placing = ''; shown = '';
   try { localStorage.removeItem('who'); localStorage.removeItem('data'); } catch (e) {}
-  $('app').hidden = true; $('login').hidden = false; $('adminBtn').hidden = false; $('adminBox').hidden = true;
+  $('app').hidden = true; $('pwBox').hidden = true; $('login').hidden = false; $('adminBtn').hidden = false; $('adminBox').hidden = true;
   $('list').innerHTML = ''; if (layer) layer.clearLayers();
 }
 function zoneSel(t, i, zones) {
@@ -140,6 +140,7 @@ function draw() {
     zone = zones.includes($('zone').value) ? $('zone').value : zones[0] || '';
     rows = D.rows.filter(r => r.zone === zone);
     $('zone').innerHTML = zones.map(z => `<option ${z === zone ? 'selected' : ''}>${esc(z)}</option>`).join('');
+    pwCur();
     $('names').innerHTML = D.names.map(n => btn(`data-del="${esc(n)}"`, esc(n) + ' ✕', 'del')).join('');
     $('teams').innerHTML = D.teams.map((t, i) => `<div class="row team"><div><b>${i + 1}팀 (${t.members.length}명)</b><br>${zoneSel(i, 0, zones)}${zoneSel(i, 1, zones)}<br>
 ${D.names.map(n => btn(`data-team="${i}" data-name="${esc(n)}"`, esc(n), t.members.includes(n) ? 'on' : '')).join('')}<br>${btn(`data-remove="${i}"`, '팀 삭제', 'del')}</div>
@@ -265,14 +266,19 @@ $('names').onclick = e => {
   const n = e.target.dataset.del;
   if (n && sure(n + ' 님을 전도인에서 뺄까요?')) { D.names = D.names.filter(m => m !== n); D.teams.forEach(t => t.members = t.members.filter(m => m !== n)); shown = ''; draw(); call({action: 'names', list: D.names}); }
 };
-const pwReset = () => { const v = $('pwView'); v.dataset.open = ''; v.textContent = '••••••'; $('pwSee').textContent = '보기'; $('pwEdit').hidden = true; $('teamPw').value = ''; };
-$('pwSee').onclick = () => { const v = $('pwView'), open = v.dataset.open === '1'; v.dataset.open = open ? '' : '1'; v.textContent = open ? '••••••' : (D.teamPw || '(설정 안 됨)'); $('pwSee').textContent = open ? '보기' : '숨기기'; };
-$('pwChange').onclick = () => { $('pwEdit').hidden = false; $('teamPw').value = ''; $('teamPw').focus(); };
-$('cancelPw').onclick = pwReset;
-$('teamPw').onkeydown = e => { if (e.key === 'Enter') $('savePw').click(); };
+const pwCur = () => { $('pwCur').textContent = '공통 비밀번호: ' + (D.teamPw || '(설정 안 됨)'); };
+const pwClose = () => { $('pwBox').hidden = true; };
+$('pwBtn').onclick = () => {
+  const opening = $('pwBox').hidden; $('pwBox').hidden = !opening;
+  if (opening) { $('teamPw').value = D.teamPw || ''; $('teamPw').focus(); $('teamPw').select(); }
+};
+$('cancelPw').onclick = pwClose;
+$('teamPw').onkeydown = e => { if (e.key === 'Enter') $('savePw').click(); if (e.key === 'Escape') pwClose(); };
 $('savePw').onclick = () => {
   const v = $('teamPw').value.trim();
-  if (v && sure('공통 비밀번호를 바꿀까요? 팀원은 다시 로그인해야 해요.')) { D.teamPw = v; pwReset(); call({action: 'teamPw', value: v}); }
+  if (!v) return $('msg').textContent = '비밀번호를 적어 주세요';
+  if (v === D.teamPw) return pwClose();
+  if (sure('공통 비밀번호를 바꿀까요? 팀원은 다시 로그인해야 해요.')) { D.teamPw = v; pwCur(); pwClose(); call({action: 'teamPw', value: v}); }
 };
 $('file').onchange = async e => { if (e.target.files[0]) $('addr').value = await e.target.files[0].text(); };
 $('addBtn').onclick = async () => {
