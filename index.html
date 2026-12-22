@@ -43,7 +43,7 @@ small{opacity:.8}
 <h2>구역 주소 추가</h2><input id="zoneName" placeholder="구역 이름 (예: 1구역)">
 <textarea id="addr" rows="6" placeholder="상호명 (없으면 생략)&#10;주소 (101동 203호)&#10;&#10;다음 상호명&#10;다음 주소&#10;(동호수는 괄호 안에 적어요. 첫 곳이 출발점이에요)"></textarea>
 <input id="file" type="file" accept=".txt,.csv"><button class="ok" id="addBtn">주소 저장</button>
-<h2>구역 보기</h2><select id="zone"></select><button class="mv" id="sort">가까운 순 정렬</button><button class="del" id="reset">방문 기록 초기화</button><button class="del" id="delZone">구역 삭제</button>
+<h2>구역 보기</h2><select id="zone"></select><button class="mv" id="sort">가까운 순 정렬</button><button class="del" id="reset">방문 초기화</button><button class="del" id="delZone">구역 삭제</button>
 </div>
 <div id="mapWrap"><button class="mv" id="big">지도 크게 보기</button><div id="map"></div></div>
 <div id="list"></div>
@@ -65,6 +65,17 @@ const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e
 const base = a => a.replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
 const unit = a => (a.match(/\(([^)]*)\)/g) || []).map(m => m.slice(1, -1).trim()).filter(Boolean).join(' ');
 const isDone = r => !!r.s && r.d !== '0';
+const hist = r => { try { return JSON.parse(r.v || '[]'); } catch (e) { return []; } };
+const FIELDS = ['s', 'm', 'f', 'memo', 'by', 'at', 'd'];
+const cur = x => ({s: x.s, m: x.m, f: x.f, memo: x.memo, by: x.by, at: x.at, d: x.d});
+const visits = x => hist(x).concat(x.s ? [cur(x)] : []);
+const lastv = r => r.s ? r : (hist(r).pop() || r);
+const sorted = () => [...D.names].sort((a, b) => a.localeCompare(b, 'ko'));
+function setVisits(x, all) { const c = all.pop() || {}; x.v = all.length ? JSON.stringify(all) : ''; FIELDS.forEach(k => x[k] = c[k] || ''); }
+const vline = (v, i) => `${i + 1}차 ${stat(v)}${v.memo ? ' · ' + esc(v.memo) : ''}${v.by ? ' · ' + esc(v.by) + ' ' + esc(v.at) : ''}`;
+const histLines = x => hist(x).map((v, i) => `<br><small>${vline(v, i)}</small>`).join('');
+const visitList = x => visits(x).map((v, i) => `<small>${vline(v, i)}</small> ${btn(`data-id="${x.id}" data-k="delv" data-v="${i}"`, '삭제', 'del')}<br>`).join('');
+const tag = (x, i, n) => { const k = hist(x).length + 1; return i === n ? `<span class="tag">다음${k > 1 ? ' · ' + k + '차 방문' : ''}</span><br>` : !x.s && k > 1 ? `<span class="tag" style="background:#1565c0">${k}차 방문</span><br>` : ''; };
 const ttl = x => x.t || base(x.a);
 function finish(id, el) {
   const x = D.rows.find(r => r.id === id); if (!x || isDone(x)) return;
@@ -84,10 +95,10 @@ async function copy(t) {
 const num = v => +v || 0;
 const stat = r => r.s === 'yes' ? `있음 · 남 ${num(r.m)} 여 ${num(r.f)}` : r.s === 'no' ? '없음' : r.s === 'away' ? '부재중' : '방문 전';
 function zoneRec(z) {
-  const rs = D.rows.filter(r => r.zone === z), yes = rs.filter(r => r.s === 'yes');
-  const m = yes.reduce((a, r) => a + num(r.m), 0), f = yes.reduce((a, r) => a + num(r.f), 0);
-  return `<b>${esc(z)}</b><div class="sum">방문 ${rs.filter(r => r.s).length}곳 / ${rs.length}곳 · 있음 ${yes.length}곳 · 총 ${m + f}명 (남 ${m}, 여 ${f})</div>` +
-    rs.map((r, k) => `<div class="r"><b>${k + 1}. ${esc(ttl(r))}</b><br>${stat(r)}${r.memo ? ' · ' + esc(r.memo) : ''}${r.by ? `<br><small>${esc(r.by)} · ${esc(r.at)}</small>` : ''}</div>`).join('');
+  const rs = D.rows.filter(r => r.zone === z), yes = rs.filter(r => lastv(r).s === 'yes');
+  const m = yes.reduce((t, r) => t + num(lastv(r).m), 0), f = yes.reduce((t, r) => t + num(lastv(r).f), 0);
+  return `<b>${esc(z)}</b><div class="sum">방문 ${rs.filter(r => r.s || hist(r).length).length}곳 / ${rs.length}곳 · 있음 ${yes.length}곳 · 총 ${m + f}명 (남 ${m}, 여 ${f})</div>` +
+    rs.map((r, k) => `<div class="r"><b>${k + 1}. ${esc(ttl(r))}</b>${visits(r).length ? visits(r).map((v, i) => `<br><small>${vline(v, i)}</small>`).join('') : '<br>방문 전'}${!r.s && hist(r).length ? `<br><small>${hist(r).length + 1}차 방문 전</small>` : ''}</div>`).join('');
 }
 function show() {
   const admin = auth.role === 'admin';
@@ -141,10 +152,10 @@ function draw() {
     rows = D.rows.filter(r => r.zone === zone);
     $('zone').innerHTML = zones.map(z => `<option ${z === zone ? 'selected' : ''}>${esc(z)}</option>`).join('');
     pwCur();
-    $('names').innerHTML = D.names.map(n => btn(`data-del="${esc(n)}"`, esc(n) + ' ✕', 'del')).join('');
+    $('names').innerHTML = sorted().map(n => btn(`data-del="${esc(n)}"`, esc(n) + ' ✕', 'del')).join('');
     $('teams').innerHTML = D.teams.map((t, i) => `<div class="row team"><div><b>${i + 1}팀 (${t.members.length}명)</b><br>${zoneSel(i, 0, zones)}${zoneSel(i, 1, zones)}<br>
-${D.names.map(n => btn(`data-team="${i}" data-name="${esc(n)}"`, esc(n), t.members.includes(n) ? 'on' : '')).join('')}<br>${btn(`data-remove="${i}"`, '팀 삭제', 'del')}</div>
-<div class="tl">${t.zones.map(zoneRec).join('<hr>') || '<small>구역을 고르면 기록이 보여요</small>'}</div></div>`).join('');
+${sorted().map(n => btn(`data-team="${i}" data-name="${esc(n)}"`, esc(n), t.members.includes(n) ? 'on' : '')).join('')}<br>${btn(`data-remove="${i}"`, '팀 삭제', 'del')}</div>
+<div class="tl">${t.zones.map(zoneRec).join('<hr>') || '<small>구역을 고르면 방문이 보여요</small>'}</div></div>`).join('');
   }
   const n = rows.findIndex(r => !isDone(r));
   $('info').textContent = admin ? '관리자' : D.team ? `${zone || '구역 미배정'} · 팀원: ${D.team.members.join(', ')}` : '아직 팀이 배정되지 않았어요';
@@ -152,12 +163,12 @@ ${D.names.map(n => btn(`data-team="${i}" data-name="${esc(n)}"`, esc(n), t.membe
   $('list').innerHTML = rows.map((x, i) => {
     const b = (k, v, on, t, c) => btn(`data-id="${x.id}" data-k="${k}" data-v="${v}"`, t, on ? 'on' : c || '');
     const head = !admin && x.zone !== prev ? `<h2>${esc(x.zone)}</h2>` : ''; prev = x.zone;
-    return head + `<div class="row${isDone(x) ? ' d' : i === n ? ' nx' : ''}">${i === n ? '<span class="tag">다음</span><br>' : ''}<b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(base(x.a)) : ''}${unit(x.a) ? '<br><span class="unit">' + esc(unit(x.a)) + '</span>' : ''}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
+    return head + `<div class="row${isDone(x) ? ' d' : i === n ? ' nx' : ''}">${tag(x, i, n)}<b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(base(x.a)) : ''}${unit(x.a) ? '<br><span class="unit">' + esc(unit(x.a)) + '</span>' : ''}${admin ? '' : histLines(x)}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
 ${b('s','yes',x.s==='yes','베트남인 있음')}${b('s','no',x.s==='no','없음')}${b('s','away',x.s==='away','부재중')}
 ${x.s === 'yes' ? ['m', '남성', 'f', '여성'].map((v, i, a) => i % 2 ? '' : `<div class="st"><span>${a[i + 1]}</span><span>${b(v,'-1',0,'−')}<span class="n">${num(x[v])}</span>${b(v,'1',0,'+')}</span></div>`).join('') : ''}
 <input data-id="${x.id}" value="${esc(x.memo)}" placeholder="메모">
-${x.s && x.d === '0' ? b('done','',0,'완료, 다음으로','ok') : ''}${b('copy','',0,'주소 복사')}
-${admin ? `${x.by ? `<small>기록: ${esc(x.by)} · ${esc(x.at)}</small><br>` : ''}<input class="et" data-id="${x.id}" value="${esc(x.t)}" placeholder="상호명"><input class="ea" data-id="${x.id}" value="${esc(x.a)}" placeholder="주소">
+${x.s && x.d === '0' ? b('done','',0,'완료, 다음으로','ok') : ''}${isDone(x) ? b('revisit','',0,'재방문 추가','mv') : ''}${b('copy','',0,'주소 복사')}
+${admin ? `${visitList(x)}<input class="et" data-id="${x.id}" value="${esc(x.t)}" placeholder="상호명"><input class="ea" data-id="${x.id}" value="${esc(x.a)}" placeholder="주소">
 ${b('edit','',0,'수정 저장','ok')}${b('up','',0,'위로','mv')}${b('down','',0,'아래로','mv')}${b('pin','',placing===x.id,'핀 옮기기','mv')}${b('del','',0,'삭제','del')}` : ''}</div>`;
   }).join('');
   drawMap(rows, n, zone);
@@ -223,6 +234,16 @@ $('list').onclick = e => {
   }
   if (k === 'del') { if (sure(`'${ttl(x)}' 주소를 삭제할까요?`)) { D.rows = D.rows.filter(r => r !== x); shown = ''; draw(); call({action: 'del', id}); } return; }
   if (k === 'pin') { placing = id; $('msg').textContent = '지도에서 정확한 위치를 누르세요'; return $('mapWrap').scrollIntoView(); }
+  if (k === 'revisit') {
+    if (!confirm(`${hist(x).length + 2}차 방문을 시작할까요?`)) return;
+    const h = hist(x); h.push(cur(x)); x.v = JSON.stringify(h); FIELDS.forEach(f => x[f] = ''); shown = ''; draw();
+    return call({action: 'revisit', id});
+  }
+  if (k === 'delv') {
+    const i = +v;
+    if (sure(`${i + 1}차 방문을 삭제할까요?`)) { const all = visits(x); all.splice(i, 1); setVisits(x, all); shown = ''; draw(); call({action: 'delVisit', id, idx: i}); }
+    return;
+  }
   if (k === 'done') return finish(id, b.closest('.row'));
   if (k === 'copy') return copy(unit(x.a) ? base(x.a) + ' ' + unit(x.a) : base(x.a));
   if (k === 'edit') {
@@ -294,7 +315,7 @@ $('addBtn').onclick = async () => {
 };
 $('zone').onchange = () => draw();
 $('sort').onclick = () => { if (sure('직접 바꾼 순서가 사라져요. 정렬할까요?')) call({action: 'sort', zone: $('zone').value}); };
-$('reset').onclick = () => { if (sure('이 구역의 방문 표시를 지울까요?')) call({action: 'reset', zone: $('zone').value}); };
+$('reset').onclick = () => { if (sure('이 구역의 방문을 모두 지울까요?')) call({action: 'reset', zone: $('zone').value}); };
 $('delZone').onclick = () => { const z = $('zone').value; if (z && sure(`'${z}' 구역과 모든 주소를 삭제할까요?`)) call({action: 'delZone', zone: z}); };
 $('adminBtn').onclick = () => { $('adminBox').hidden = !$('adminBox').hidden; if (!$('adminBox').hidden) $('apw').focus(); };
 [$('name'), $('pw')].forEach(el => el.onkeydown = e => { if (e.key === 'Enter') $('go').click(); });
