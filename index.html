@@ -2,7 +2,7 @@
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>우리 구역</title>
+<title>여주 구역</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -12,7 +12,7 @@
 h1{font-size:22px;margin:0}h2{font-size:18px;margin:20px 0 6px}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 #msg{position:fixed;left:12px;right:12px;bottom:12px;margin:0;padding:10px;text-align:center;background:var(--ink);color:var(--bg);border-radius:8px;z-index:1000;pointer-events:none}#msg:empty{display:none}
-#map{height:30vh;border-radius:8px;z-index:0}#mapWrap.big #map{height:75vh}.adm #map{height:55vh}.adm #mapWrap.big #map{height:80vh}
+#map{width:220px;height:220px;max-width:100%;border-radius:8px;z-index:0}#mapWrap.big #map{width:100%;height:75vh}
 #mapWrap{margin:12px 0}#map .leaflet-control-layers{color:#111}
 #next{background:#3b2a7a;color:#fff;border-radius:8px;padding:14px;margin:10px 0;font-size:20px;font-weight:700}
 .row{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:8px;overflow-wrap:anywhere}
@@ -25,7 +25,7 @@ small{opacity:.8}
 .pin{background:#5b3fa6;color:#fff;border:2px solid #fff;border-radius:50%;text-align:center;font:700 13px/24px system-ui}
 .pin.done{background:#777}.pin.next{background:#e8590c;transform:scale(1.4)}
 </style></head><body>
-<div class="top"><h1>우리 구역</h1><button id="adminBtn">관리자</button></div>
+<div class="top"><h1>여주 구역</h1><button id="adminBtn">관리자</button></div>
 <div id="adminBox" hidden><div class="row"><b>관리자</b><input id="apw" type="password" placeholder="관리자 비밀번호"><button class="ok" id="ago">관리자로 들어가기</button></div></div>
 <p id="msg" role="status"></p>
 <div id="login"><div class="row"><b>팀원</b><input id="name" placeholder="이름"><input id="pw" type="password" placeholder="비밀번호"><button class="on" id="go">들어가기</button></div></div>
@@ -180,7 +180,7 @@ function drawMap(rows, n, zone) {
 }
 $('big').onclick = () => {
   const w = $('mapWrap'); w.classList.toggle('big'); $('big').textContent = w.classList.contains('big') ? '지도 작게 보기' : '지도 크게 보기';
-  setTimeout(() => { if (map) map.invalidateSize ? map.invalidateSize() : naver.maps.Event.trigger(map, 'resize'); }, 50);
+  setTimeout(() => { if (map) map.invalidateSize ? map.invalidateSize() : naver.maps.Event.trigger(map, 'resize'); fitted = ''; draw(); }, 50);
 };
 $('list').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
