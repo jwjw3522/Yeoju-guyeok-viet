@@ -16,13 +16,14 @@ h1{font-size:22px;margin:0}h2{font-size:18px;margin:20px 0 6px}
 #mapWrap{margin:12px 0}#map .leaflet-control-layers{color:#111}
 .row.d{opacity:.55}.row.nx{background:#fff1e6;border:3px solid #e8590c;color:#7a2e00}.tag{display:inline-block;font-size:12px;background:#e8590c;color:#fff;border-radius:6px;padding:2px 8px;margin-bottom:4px}
 @media(prefers-color-scheme:dark){.row.nx{background:#3a1d0a;color:#ffd8bd}}
-.row{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:8px;overflow-wrap:anywhere}
+.row{transition:opacity .4s,background-color .4s,border-color .4s;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:8px;overflow-wrap:anywhere}
 .team{display:flex;gap:12px;flex-wrap:wrap}.team>div{flex:1;min-width:230px}.tl{font-size:14px;border-left:3px solid var(--line);padding-left:10px}
 a{color:inherit;display:inline-block;margin-right:14px;font-size:15px}
 button,select{font:inherit;font-size:14px;padding:8px 12px;margin:6px 4px 0 0;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 button.on{background:var(--go);color:var(--on)}button.del{background:#c62828;border-color:#c62828;color:#fff}button.ok{background:#2e7d32;border-color:#2e7d32;color:#fff}button.mv{background:#1565c0;border-color:#1565c0;color:#fff}
 input,textarea{font:inherit;width:100%;padding:9px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
 small{opacity:.8}
+.unit{display:inline-block;background:rgba(91,63,166,.18);padding:1px 8px;border-radius:6px;font-weight:700;font-size:15px;margin-top:2px}
 .st{display:flex;align-items:center;justify-content:space-between;margin-top:6px}.st button{width:40px;height:40px;padding:0;font-size:20px}.n{min-width:36px;text-align:center;font-size:18px;font-weight:500}
 .r{font-size:13px;padding:6px 0;border-top:1px solid var(--line)}.sum{background:var(--card);border:1px solid var(--go);border-radius:8px;padding:6px 8px;font-size:13px;margin:4px 0}
 .pin{background:#5b3fa6;color:#fff;border:2px solid #fff;border-radius:50%;text-align:center;font:700 13px/24px system-ui}
@@ -39,7 +40,7 @@ small{opacity:.8}
 <h2>팀원 공통 비밀번호</h2><input id="teamPw"><button class="ok" id="savePw">비밀번호 저장</button>
 <h2>오늘의 팀</h2><div id="teams"></div><button class="ok" id="addTeam">팀 추가</button><button class="del" id="clearTeams">팀 모두 비우기</button>
 <h2>구역 주소 추가</h2><input id="zoneName" placeholder="구역 이름 (예: 1구역)">
-<textarea id="addr" rows="6" placeholder="상호명(제목)&#10;주소&#10;&#10;다음 상호명&#10;다음 주소&#10;(제목 없이 주소만 적어도 돼요. 첫 곳이 출발점이에요)"></textarea>
+<textarea id="addr" rows="6" placeholder="상호명 (없으면 생략)&#10;주소 (101동 203호)&#10;&#10;다음 상호명&#10;다음 주소&#10;(동호수는 괄호 안에 적어요. 첫 곳이 출발점이에요)"></textarea>
 <input id="file" type="file" accept=".txt,.csv"><button class="ok" id="addBtn">주소 저장</button>
 <h2>구역 보기</h2><select id="zone"></select><button class="mv" id="sort">가까운 순 정렬</button><button class="del" id="reset">방문 기록 초기화</button><button class="del" id="delZone">구역 삭제</button>
 </div>
@@ -55,12 +56,30 @@ const $ = id => document.getElementById(id);
 let auth = null, D = {rows: []}, busy = 0, chain = Promise.resolve(), map, layer, placing = '', fitted = '', shown = '';
 const sure = t => confirm(t) && confirm('한 번 더 확인할게요. 되돌릴 수 없어요.\n' + t);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const lot = a => (a.match(/(?:리|동|가|로|길)\s*(산?\s*\d+(?:-\d+)?)/) || [])[1] || (a.match(/\d+(?:-\d+)?/g) || ['']).pop();
+const lot = a => (base(a).match(/(?:리|동|가|로|길)\s*(산?\s*\d+(?:-\d+)?)/) || [])[1] || (base(a).match(/\d+(?:-\d+)?/g) || ['']).pop();
 const btn = (data, t, cls = '') => `<button ${data} class="${cls}">${t}</button>`;
-const maps = a => `<a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(a)}">네이버 지도</a>`;
+const maps = a => `<a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(base(a))}">네이버 지도</a>`;
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
-const ttl = x => x.t || x.a;
+const base = a => a.replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+const unit = a => (a.match(/\(([^)]*)\)/g) || []).map(m => m.slice(1, -1).trim()).filter(Boolean).join(' ');
+const isDone = r => !!r.s && r.d !== '0';
+const ttl = x => x.t || base(x.a);
+function finish(id, el) {
+  const x = D.rows.find(r => r.id === id); if (!x || isDone(x)) return;
+  x.d = '1'; shown = '';
+  if (el) { el.classList.remove('nx'); el.classList.add('d'); }
+  call({action: 'set', id, key: 'd', value: '1'});
+  setTimeout(() => { draw(); const nx = document.querySelector('.row.nx'); if (nx) nx.scrollIntoView({behavior: 'smooth', block: 'center'}); }, 450);
+}
+function autoDone(id, v) {
+  const y = D.rows.find(r => r.id === id), el = document.activeElement;
+  if (y && y.s === v && y.d === '0' && !(el && el.tagName === 'INPUT')) { const f = document.querySelector(`.row [data-id="${id}"]`); finish(id, f && f.closest('.row')); }
+}
+async function copy(t) {
+  try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); }
+  $('msg').textContent = '주소를 복사했어요'; setTimeout(() => { if ($('msg').textContent === '주소를 복사했어요') $('msg').textContent = ''; }, 1500);
+}
 const num = v => +v || 0;
 const stat = r => r.s === 'yes' ? `있음 · 남 ${num(r.m)} 여 ${num(r.f)}` : r.s === 'no' ? '없음' : r.s === 'away' ? '부재중' : '방문 전';
 function zoneRec(z) {
@@ -126,16 +145,17 @@ function draw() {
 ${D.names.map(n => btn(`data-team="${i}" data-name="${esc(n)}"`, esc(n), t.members.includes(n) ? 'on' : '')).join('')}<br>${btn(`data-remove="${i}"`, '팀 삭제', 'del')}</div>
 <div class="tl">${t.zones.map(zoneRec).join('<hr>') || '<small>구역을 고르면 기록이 보여요</small>'}</div></div>`).join('');
   }
-  const n = rows.findIndex(r => !r.s);
+  const n = rows.findIndex(r => !isDone(r));
   $('info').textContent = admin ? '관리자' : D.team ? `${zone || '구역 미배정'} · 팀원: ${D.team.members.join(', ')}` : '아직 팀이 배정되지 않았어요';
   let prev = '';
   $('list').innerHTML = rows.map((x, i) => {
     const b = (k, v, on, t, c) => btn(`data-id="${x.id}" data-k="${k}" data-v="${v}"`, t, on ? 'on' : c || '');
     const head = !admin && x.zone !== prev ? `<h2>${esc(x.zone)}</h2>` : ''; prev = x.zone;
-    return head + `<div class="row${x.s ? ' d' : i === n ? ' nx' : ''}">${i === n ? '<span class="tag">다음</span><br>' : ''}<b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(x.a) : ''}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
+    return head + `<div class="row${isDone(x) ? ' d' : i === n ? ' nx' : ''}">${i === n ? '<span class="tag">다음</span><br>' : ''}<b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(base(x.a)) : ''}${unit(x.a) ? '<br><span class="unit">' + esc(unit(x.a)) + '</span>' : ''}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
 ${b('s','yes',x.s==='yes','베트남인 있음')}${b('s','no',x.s==='no','없음')}${b('s','away',x.s==='away','부재중')}
 ${x.s === 'yes' ? ['m', '남성', 'f', '여성'].map((v, i, a) => i % 2 ? '' : `<div class="st"><span>${a[i + 1]}</span><span>${b(v,'-1',0,'−')}<span class="n">${num(x[v])}</span>${b(v,'1',0,'+')}</span></div>`).join('') : ''}
 <input data-id="${x.id}" value="${esc(x.memo)}" placeholder="메모">
+${x.s && x.d === '0' ? b('done','',0,'완료, 다음으로','ok') : ''}${b('copy','',0,'주소 복사')}
 ${admin ? `${x.by ? `<small>기록: ${esc(x.by)} · ${esc(x.at)}</small><br>` : ''}<input class="et" data-id="${x.id}" value="${esc(x.t)}" placeholder="상호명"><input class="ea" data-id="${x.id}" value="${esc(x.a)}" placeholder="주소">
 ${b('edit','',0,'수정 저장','ok')}${b('up','',0,'위로','mv')}${b('down','',0,'아래로','mv')}${b('pin','',placing===x.id,'핀 옮기기','mv')}${b('del','',0,'삭제','del')}` : ''}</div>`;
   }).join('');
@@ -153,7 +173,7 @@ function drawNaver(rows, n, zone) {
   rows.forEach((r, i) => {
     if (!r.lat) return;
     const p = new N.LatLng(+r.lat, +r.lng); pts.push(p);
-    const cls = 'pin' + (r.s ? ' done' : i === n ? ' next' : '');
+    const cls = 'pin' + (isDone(r) ? ' done' : i === n ? ' next' : '');
     const m = new N.Marker({position: p, map, icon: {content: `<div class="${cls}" style="width:28px;height:28px">${i + 1}</div><div style="position:absolute;left:34px;top:3px;white-space:nowrap;background:#fff;color:#111;padding:0 5px;border-radius:4px;font-size:13px">${esc(lot(r.a))}</div>`, anchor: new N.Point(14, 14)}});
     N.Event.addListener(m, 'click', () => { info.setContent(`<div style="padding:8px;color:#000">${i + 1}. ${esc(ttl(r))}<br>${maps(r.a)}</div>`); info.open(map, m); });
     layer.list.push(m, info);
@@ -181,7 +201,7 @@ function drawMap(rows, n, zone) {
   rows.forEach((r, i) => {
     if (!r.lat) return;
     const p = [+r.lat, +r.lng]; pts.push(p);
-    L.marker(p, {icon: L.divIcon({className: 'pin' + (r.s ? ' done' : i === n ? ' next' : ''), html: i + 1, iconSize: [28, 28]})})
+    L.marker(p, {icon: L.divIcon({className: 'pin' + (isDone(r) ? ' done' : i === n ? ' next' : ''), html: i + 1, iconSize: [28, 28]})})
       .bindPopup(`${i + 1}. ${esc(ttl(r))}<br>${maps(r.a)}`).bindTooltip(esc(lot(r.a)), {permanent: true, direction: 'right', offset: [12, 0]}).addTo(layer);
   });
   const key = zone + pts.length;
@@ -202,13 +222,16 @@ $('list').onclick = e => {
   }
   if (k === 'del') { if (sure(`'${ttl(x)}' 주소를 삭제할까요?`)) { D.rows = D.rows.filter(r => r !== x); shown = ''; draw(); call({action: 'del', id}); } return; }
   if (k === 'pin') { placing = id; $('msg').textContent = '지도에서 정확한 위치를 누르세요'; return $('mapWrap').scrollIntoView(); }
+  if (k === 'done') return finish(id, b.closest('.row'));
+  if (k === 'copy') return copy(unit(x.a) ? base(x.a) + ' ' + unit(x.a) : base(x.a));
   if (k === 'edit') {
     const row = b.closest('.row'), t = row.querySelector('.et').value.trim(), a = row.querySelector('.ea').value.trim();
     if (!a) return $('msg').textContent = '주소를 적어 주세요';
     x.t = t; x.a = a; shown = ''; draw(); return call({action: 'edit', id, t, a});
   }
   const value = k === 's' ? (x.s === v ? '' : v) : String(Math.max(0, Math.min(20, num(x[k]) + num(v))));
-  x[k] = value; shown = ''; draw(); call({action: 'set', id, key: k, value});
+  x[k] = value; if (k === 's') x.d = value ? '0' : ''; shown = ''; draw(); call({action: 'set', id, key: k, value});
+  if (k === 's') { call({action: 'set', id, key: 'd', value: x.d}); if (value === 'no' || value === 'away') setTimeout(() => autoDone(id, value), 1500); }
 };
 $('list').onchange = e => {
   if (/\b(et|ea)\b/.test(e.target.className)) return;
@@ -239,7 +262,10 @@ $('file').onchange = async e => { if (e.target.files[0]) $('addr').value = await
 $('addBtn').onclick = async () => {
   const zone = $('zoneName').value.trim();
   const list = $('addr').value.split(/\n\s*\n/).map(b => b.split('\n').map(s => s.trim()).filter(Boolean)).filter(l => l.length)
-    .map(l => l.length > 1 ? {t: l[0], a: l.slice(1).join(' ')} : {t: '', a: l[0]});
+    .map(l => {
+      const addr = /[로길동리가]\s*\d/.test(l[0]), r = addr ? l : l.slice(1);
+      return r.length ? {t: addr ? '' : l[0], a: r[0] + (r.length > 1 ? ' (' + r.slice(1).join(' ') + ')' : '')} : {t: '', a: l[0]};
+    });
   if (!zone || !list.length) return $('msg').textContent = '구역 이름과 주소를 적어 주세요';
   if (list.length > 50) return $('msg').textContent = '한 번에 50개까지 저장할 수 있어요';
   if (await call({action: 'add', zone, list})) $('addr').value = '';
@@ -249,6 +275,8 @@ $('sort').onclick = () => { if (sure('직접 바꾼 순서가 사라져요. 정�
 $('reset').onclick = () => { if (sure('이 구역의 방문 표시를 지울까요?')) call({action: 'reset', zone: $('zone').value}); };
 $('delZone').onclick = () => { const z = $('zone').value; if (z && sure(`'${z}' 구역과 모든 주소를 삭제할까요?`)) call({action: 'delZone', zone: z}); };
 $('adminBtn').onclick = () => { $('adminBox').hidden = !$('adminBox').hidden; if (!$('adminBox').hidden) $('apw').focus(); };
+[$('name'), $('pw')].forEach(el => el.onkeydown = e => { if (e.key === 'Enter') $('go').click(); });
+$('apw').onkeydown = e => { if (e.key === 'Enter') $('ago').click(); };
 $('go').onclick = () => { auth = {name: $('name').value.trim(), pw: $('pw').value.trim()}; call(); };
 $('ago').onclick = () => { auth = {role: 'admin', pw: $('apw').value}; $('apw').value = ''; call(); };
 $('logout').onclick = () => { logout(); $('msg').textContent = ''; };
