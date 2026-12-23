@@ -23,6 +23,8 @@ button,select{font:inherit;font-size:14px;padding:8px 12px;margin:6px 4px 0 0;bo
 button.on{background:var(--go);color:var(--on)}button.del{background:#c62828;border-color:#c62828;color:#fff}button.ok{background:#2e7d32;border-color:#2e7d32;color:#fff}button.mv{background:#1565c0;border-color:#1565c0;color:#fff}
 input,textarea{font:inherit;width:100%;padding:9px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
 small{opacity:.8}
+#pv{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:2000;display:flex;align-items:center;justify-content:center}#pv[hidden]{display:none}#pv img{max-width:100%;max-height:100%}
+.th{width:96px;height:96px;object-fit:cover;border-radius:8px;background:#bbb;display:block}.phw{position:relative;display:inline-block;margin:6px 6px 0 0}.phw button{position:absolute;top:2px;right:2px;margin:0;padding:0;width:26px;height:26px;border-radius:13px;background:#c62828;border-color:#fff;color:#fff}
 .row.adm-row{display:flex;gap:10px}.adm-row .bd{flex:1;min-width:0}.mvs{display:flex;flex-direction:column;gap:6px;justify-content:center}.mvs button{width:36px;height:36px;padding:0;margin:0;font-size:16px}.mvs button:disabled{opacity:.3}
 .unit{display:inline-block;background:rgba(91,63,166,.18);padding:1px 8px;border-radius:6px;font-weight:700;font-size:15px;margin-top:2px}
 .st{display:flex;align-items:center;justify-content:space-between;margin-top:6px}.st button{width:40px;height:40px;padding:0;font-size:20px}.n{min-width:36px;text-align:center;font-size:18px;font-weight:500}
@@ -33,6 +35,8 @@ small{opacity:.8}
 <div class="top"><h1>여주 구역</h1><button id="adminBtn">관리자</button></div>
 <div id="adminBox" hidden><div class="row"><b>관리자</b><input id="apw" type="password" placeholder="관리자 비밀번호"><button class="ok" id="ago">관리자로 들어가기</button></div></div>
 <p id="msg" role="status"></p>
+<div id="pv" hidden><img alt="확대한 사진"></div>
+<input id="photoIn" type="file" accept="image/*" multiple hidden>
 <div id="login"><div class="row"><b>팀원</b><input id="name" placeholder="이름"><input id="pw" type="password" placeholder="비밀번호"><button class="on" id="go">들어가기</button></div></div>
 <div id="app" hidden>
 <div id="info"></div><button id="logout">나가기</button><button class="mv" id="pwBtn" hidden>비밀번호</button>
@@ -98,7 +102,7 @@ const stat = r => r.s === 'yes' ? `있음 · 남 ${num(r.m)} 여 ${num(r.f)}` : 
 function zoneRec(z) {
   const rs = D.rows.filter(r => r.zone === z), yes = rs.filter(r => lastv(r).s === 'yes'), ed = editZones.has(z);
   const m = yes.reduce((t, r) => t + num(lastv(r).m), 0), f = yes.reduce((t, r) => t + num(lastv(r).f), 0);
-  return `<div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(z)}</b>${btn(`data-edit="${esc(z)}"`, ed ? '수정 끝' : '수정', 'mv')}</div><div class="sum">방문 ${rs.filter(r => r.s || hist(r).length).length}곳 / ${rs.length}곳 · 있음 ${yes.length}곳 · 총 ${m + f}명 (남 ${m}, 여 ${f})</div>` +
+  return `<div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(z)}</b><span>${ed ? btn(`data-plus="${esc(z)}"`, '+', plusZones.has(z) ? 'on' : 'ok') : ''}${btn(`data-edit="${esc(z)}"`, ed ? '완료' : '수정', 'mv')}</span></div>${ed && plusZones.has(z) ? zaddPanel(z) : ''}<div class="sum">방문 ${rs.filter(r => r.s || hist(r).length).length}곳 / ${rs.length}곳 · 있음 ${yes.length}곳 · 총 ${m + f}명 (남 ${m}, 여 ${f})</div>` +
     (ed ? rs.map((r, k) => cardHtml(r, k, -1, true, rs.length)).join('') : rs.map((r, k) => `<div class="r"><b>${k + 1}. ${esc(ttl(r))}</b>${visits(r).length ? visits(r).map((v, i) => `<br><small>${vline(v, i)}</small>`).join('') : '<br>방문 전'}${!r.s && hist(r).length ? `<br><small>${hist(r).length + 1}차 방문 전</small>` : ''}</div>`).join(''));
 }
 function show() {
@@ -128,7 +132,7 @@ function call(data = {}) {
       if (next !== shown || $('app').hidden) {
         D = r; shown = next; store('data', r);
         const el = document.activeElement;
-        if (!(el.dataset && el.dataset.id && el.tagName === 'INPUT')) show();
+        if (!(el.dataset && ((el.dataset.id && el.tagName === 'INPUT') || el.dataset.zadd !== undefined))) show();
       }
       return true;
     } catch (e) { shown = ''; $('msg').textContent = '저장/연결에 실패했어요. 앱을 다시 열어 확인하세요.'; return false; }
@@ -136,7 +140,7 @@ function call(data = {}) {
   });
 }
 function logout() {
-  auth = null; D = {rows: []}; fitted = ''; placing = ''; shown = '';
+  auth = null; D = {rows: []}; fitted = ''; placing = ''; shown = ''; PH.clear();
   try { localStorage.removeItem('who'); localStorage.removeItem('data'); } catch (e) {}
   $('app').hidden = true; $('pwBox').hidden = true; $('login').hidden = false; $('adminBtn').hidden = false; $('adminBox').hidden = true;
   $('list').innerHTML = ''; if (layer) layer.clearLayers();
@@ -144,16 +148,46 @@ function logout() {
 function zoneSel(t, i, zones) {
   return `<select data-team="${t}" data-zi="${i}"><option value="">구역 ${i + 1} 선택</option>${zones.map(z => `<option ${z === D.teams[t].zones[i] ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select>`;
 }
+const photos = x => { try { return JSON.parse(x.p || '[]'); } catch (e) { return []; } };
+const PH = new Map();
+let photoFor = '';
+const photoHtml = (x, admin) => photos(x).length ? '<div>' + photos(x).map((fid, i) => `<span class="phw"><img class="th" alt="사진 ${i + 1}" data-fid="${fid}" data-id="${x.id}"${PH.has(fid) ? ` src="${PH.get(fid)}"` : ''}>${admin ? `<button data-id="${x.id}" data-k="photoDel" data-v="${i}" aria-label="사진 삭제">✕</button>` : ''}</span>`).join('') + '</div>' : '';
+async function getPhoto(img) {
+  const fid = img.dataset.fid;
+  if (!PH.has(fid) && auth) {
+    try { const r = await (await fetch(URL_, {method: 'POST', body: JSON.stringify({...auth, action: 'photo', id: img.dataset.id, fid})})).json(); if (r.photo) PH.set(fid, r.photo); } catch (e) {}
+  }
+  if (PH.has(fid)) img.src = PH.get(fid);
+}
+const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); getPhoto(e.target); } }), {rootMargin: '200px'}) : null;
+function loadPhotos() { document.querySelectorAll('img.th').forEach(img => { if (PH.has(img.dataset.fid)) img.src = PH.get(img.dataset.fid); else if (io) io.observe(img); else getPhoto(img); }); }
+const shrink = file => new Promise((res, rej) => {
+  const img = new Image(), u = URL.createObjectURL(file);
+  img.onload = () => { const k = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.7).split(',')[1]); };
+  img.onerror = rej; img.src = u;
+});
+document.addEventListener('click', e => { const im = e.target.closest('img.th'); if (im && im.src) { $('pv').querySelector('img').src = im.src; $('pv').hidden = false; } });
+$('pv').onclick = () => { $('pv').hidden = true; };
+$('photoIn').onchange = async e => {
+  const id = photoFor, x = D.rows.find(r => r.id === id), files = [...e.target.files].slice(0, 3 - (x ? photos(x).length : 3)); e.target.value = '';
+  for (const f of files) { try { $('msg').textContent = '사진 올리는 중…'; await call({action: 'photoAdd', id, data: await shrink(f)}); } catch (err) { $('msg').textContent = '사진을 올리지 못했어요'; } }
+};
+const plusZones = new Set(), zaddText = new Map();
+const parseBlocks = text => text.split(/\n\s*\n/).map(b => b.split('\n').map(s => s.trim()).filter(Boolean)).filter(l => l.length).map(l => {
+  const addr = /[로길동리가]\s*\d/.test(l[0]), r = addr ? l : l.slice(1);
+  return r.length ? {t: addr ? '' : l[0], a: r[0] + (r.length > 1 ? ' (' + r.slice(1).join(' ') + ')' : '')} : {t: '', a: l[0]};
+});
+const zaddPanel = z => `<div class="row"><b>이 구역에 주소 추가</b><textarea data-zadd="${esc(z)}" rows="5" placeholder="상호명 (없으면 생략)&#10;주소 (101동 203호)&#10;&#10;다음 상호명&#10;다음 주소">${esc(zaddText.get(z) || '')}</textarea>${btn(`data-zsave="${esc(z)}"`, '주소 추가', 'ok')}${btn(`data-zcancel="${esc(z)}"`, '취소')}</div>`;
 const editZones = new Set();
 function cardHtml(x, i, n, admin, len) {
   const b = (k, v, on, t, c) => btn(`data-id="${x.id}" data-k="${k}" data-v="${v}"`, t, on ? 'on' : c || '');
-  const inner = `${tag(x, i, n)}<b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(base(x.a)) : ''}${unit(x.a) ? '<br><span class="unit">' + esc(unit(x.a)) + '</span>' : ''}${admin ? '' : histLines(x)}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
+  const inner = `${tag(x, i, n)}<b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(base(x.a)) : ''}${unit(x.a) ? '<br><span class="unit">' + esc(unit(x.a)) + '</span>' : ''}${admin ? '' : histLines(x)}${photoHtml(x, admin)}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
 ${b('s','yes',x.s==='yes','베트남인 있음')}${b('s','no',x.s==='no','없음')}${b('s','away',x.s==='away','부재중')}
 ${x.s === 'yes' ? ['m', '남성', 'f', '여성'].map((v, j, a) => j % 2 ? '' : `<div class="st"><span>${a[j + 1]}</span><span>${b(v,'-1',0,'−')}<span class="n">${num(x[v])}</span>${b(v,'1',0,'+')}</span></div>`).join('') : ''}
 <input data-id="${x.id}" value="${esc(x.memo)}" placeholder="메모">
 ${x.s && x.d === '0' ? b('done','',0,'완료, 다음으로','ok') : ''}${isDone(x) ? b('revisit','',0,'재방문 추가','mv') : ''}${b('copy','',0,'주소 복사')}
 ${admin ? `${visitList(x)}<input class="et" data-id="${x.id}" value="${esc(x.t)}" placeholder="상호명"><input class="ea" data-id="${x.id}" value="${esc(x.a)}" placeholder="주소">
-${b('edit','',0,'수정 저장','ok')}${b('pin','',placing===x.id,'핀 옮기기','mv')}${b('del','',0,'삭제','del')}` : ''}`;
+${b('edit','',0,'수정 저장','ok')}${photos(x).length < 3 ? b('photo','',0,'사진 추가','mv') : ''}${b('pin','',placing===x.id,'핀 옮기기','mv')}${b('del','',0,'삭제','del')}` : ''}`;
   const cls = `row${isDone(x) ? ' d' : i === n ? ' nx' : ''}`;
   if (!admin) return `<div class="${cls}">${inner}</div>`;
   const mv = (k, t, off) => `<button data-id="${x.id}" data-k="${k}" data-v="" aria-label="${k === 'up' ? '위로' : '아래로'}" class="mv"${off ? ' disabled' : ''}>${t}</button>`;
@@ -181,6 +215,7 @@ ${sorted().map(n => btn(`data-team="${i}" data-name="${esc(n)}"`, esc(n), t.memb
     return head + cardHtml(x, i, n, admin, rows.length);
   }).join('');
   drawMap(rows, n, zone);
+  loadPhotos();
 }
 function drawNaver(rows, n, zone) {
   const N = naver.maps;
@@ -243,6 +278,11 @@ const cardClick = e => {
   }
   if (k === 'del') { if (sure(`'${ttl(x)}' 주소를 삭제할까요?`)) { D.rows = D.rows.filter(r => r !== x); shown = ''; draw(); call({action: 'del', id}); } return; }
   if (k === 'pin') { placing = id; if (auth.role === 'admin' && x) { $('zone').value = x.zone; shown = ''; draw(); } $('msg').textContent = '지도에서 정확한 위치를 누르세요'; return $('mapWrap').scrollIntoView(); }
+  if (k === 'photo') { photoFor = id; return $('photoIn').click(); }
+  if (k === 'photoDel') {
+    if (sure('이 사진을 삭제할까요?')) { const ids = photos(x); ids.splice(+v, 1); x.p = ids.length ? JSON.stringify(ids) : ''; shown = ''; draw(); call({action: 'photoDel', id, idx: +v}); }
+    return;
+  }
   if (k === 'revisit') {
     if (!confirm(`${hist(x).length + 2}차 방문을 시작할까요?`)) return;
     const h = hist(x); h.push(cur(x)); x.v = JSON.stringify(h); FIELDS.forEach(f => x[f] = ''); shown = ''; draw();
@@ -273,7 +313,17 @@ $('list').onclick = cardClick; $('list').onchange = cardChange;
 const saveTeams = () => { shown = ''; draw(); call({action: 'teams', teams: D.teams}); };
 $('teams').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.edit !== undefined) { const z = b.dataset.edit; editZones.has(z) ? editZones.delete(z) : editZones.add(z); shown = ''; draw(); return; }
+  if (b.dataset.edit !== undefined) { const z = b.dataset.edit; if (editZones.has(z)) { editZones.delete(z); plusZones.delete(z); } else editZones.add(z); shown = ''; draw(); return; }
+  if (b.dataset.plus !== undefined) { const z = b.dataset.plus; plusZones.has(z) ? plusZones.delete(z) : plusZones.add(z); shown = ''; draw(); return; }
+  if (b.dataset.zcancel !== undefined) { plusZones.delete(b.dataset.zcancel); zaddText.delete(b.dataset.zcancel); shown = ''; draw(); return; }
+  if (b.dataset.zsave !== undefined) {
+    const z = b.dataset.zsave, text = zaddText.get(z) || '', list = parseBlocks(text);
+    if (!list.length) { $('msg').textContent = '추가할 주소를 적어 주세요'; return; }
+    if (list.length > 50) { $('msg').textContent = '한 번에 50개까지 저장할 수 있어요'; return; }
+    plusZones.delete(z); zaddText.delete(z); shown = ''; draw();
+    call({action: 'add', zone: z, list}).then(ok => { if (!ok && auth) { zaddText.set(z, text); plusZones.add(z); shown = ''; draw(); } });
+    return;
+  }
   if (b.dataset.k) return cardClick(e);
   if (b.dataset.remove !== undefined) { if (!sure((+b.dataset.remove + 1) + '팀을 삭제할까요?')) return; D.teams.splice(+b.dataset.remove, 1); }
   else {
@@ -283,7 +333,9 @@ $('teams').onclick = e => {
   }
   saveTeams();
 };
+$('teams').addEventListener('input', e => { if (e.target.dataset.zadd !== undefined) zaddText.set(e.target.dataset.zadd, e.target.value); });
 $('teams').onchange = e => {
+  if (e.target.dataset.zadd !== undefined) return;
   if (e.target.dataset.id) return cardChange(e);
   const t = D.teams[+e.target.dataset.team], z = [t.zones[0] || '', t.zones[1] || ''];
   z[+e.target.dataset.zi] = e.target.value; t.zones = [...new Set(z.filter(Boolean))]; saveTeams();
