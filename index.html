@@ -23,6 +23,7 @@ button,select{font:inherit;font-size:14px;padding:8px 12px;margin:6px 4px 0 0;bo
 button.on{background:var(--go);color:var(--on)}button.del{background:#c62828;border-color:#c62828;color:#fff}button.ok{background:#2e7d32;border-color:#2e7d32;color:#fff}button.mv{background:#1565c0;border-color:#1565c0;color:#fff}
 input,textarea{font:inherit;width:100%;padding:9px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
 small{opacity:.8}
+.row.adm-row{display:flex;gap:10px}.adm-row .bd{flex:1;min-width:0}.mvs{display:flex;flex-direction:column;gap:6px;justify-content:center}.mvs button{width:36px;height:36px;padding:0;margin:0;font-size:16px}.mvs button:disabled{opacity:.3}
 .unit{display:inline-block;background:rgba(91,63,166,.18);padding:1px 8px;border-radius:6px;font-weight:700;font-size:15px;margin-top:2px}
 .st{display:flex;align-items:center;justify-content:space-between;margin-top:6px}.st button{width:40px;height:40px;padding:0;font-size:20px}.n{min-width:36px;text-align:center;font-size:18px;font-weight:500}
 .r{font-size:13px;padding:6px 0;border-top:1px solid var(--line)}.sum{background:var(--card);border:1px solid var(--go);border-radius:8px;padding:6px 8px;font-size:13px;margin:4px 0}
@@ -95,10 +96,10 @@ async function copy(t) {
 const num = v => +v || 0;
 const stat = r => r.s === 'yes' ? `있음 · 남 ${num(r.m)} 여 ${num(r.f)}` : r.s === 'no' ? '없음' : r.s === 'away' ? '부재중' : '방문 전';
 function zoneRec(z) {
-  const rs = D.rows.filter(r => r.zone === z), yes = rs.filter(r => lastv(r).s === 'yes');
+  const rs = D.rows.filter(r => r.zone === z), yes = rs.filter(r => lastv(r).s === 'yes'), ed = editZones.has(z);
   const m = yes.reduce((t, r) => t + num(lastv(r).m), 0), f = yes.reduce((t, r) => t + num(lastv(r).f), 0);
-  return `<b>${esc(z)}</b><div class="sum">방문 ${rs.filter(r => r.s || hist(r).length).length}곳 / ${rs.length}곳 · 있음 ${yes.length}곳 · 총 ${m + f}명 (남 ${m}, 여 ${f})</div>` +
-    rs.map((r, k) => `<div class="r"><b>${k + 1}. ${esc(ttl(r))}</b>${visits(r).length ? visits(r).map((v, i) => `<br><small>${vline(v, i)}</small>`).join('') : '<br>방문 전'}${!r.s && hist(r).length ? `<br><small>${hist(r).length + 1}차 방문 전</small>` : ''}</div>`).join('');
+  return `<div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(z)}</b>${btn(`data-edit="${esc(z)}"`, ed ? '수정 끝' : '수정', 'mv')}</div><div class="sum">방문 ${rs.filter(r => r.s || hist(r).length).length}곳 / ${rs.length}곳 · 있음 ${yes.length}곳 · 총 ${m + f}명 (남 ${m}, 여 ${f})</div>` +
+    (ed ? rs.map((r, k) => cardHtml(r, k, -1, true, rs.length)).join('') : rs.map((r, k) => `<div class="r"><b>${k + 1}. ${esc(ttl(r))}</b>${visits(r).length ? visits(r).map((v, i) => `<br><small>${vline(v, i)}</small>`).join('') : '<br>방문 전'}${!r.s && hist(r).length ? `<br><small>${hist(r).length + 1}차 방문 전</small>` : ''}</div>`).join(''));
 }
 function show() {
   const admin = auth.role === 'admin';
@@ -143,6 +144,21 @@ function logout() {
 function zoneSel(t, i, zones) {
   return `<select data-team="${t}" data-zi="${i}"><option value="">구역 ${i + 1} 선택</option>${zones.map(z => `<option ${z === D.teams[t].zones[i] ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select>`;
 }
+const editZones = new Set();
+function cardHtml(x, i, n, admin, len) {
+  const b = (k, v, on, t, c) => btn(`data-id="${x.id}" data-k="${k}" data-v="${v}"`, t, on ? 'on' : c || '');
+  const inner = `${tag(x, i, n)}<b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(base(x.a)) : ''}${unit(x.a) ? '<br><span class="unit">' + esc(unit(x.a)) + '</span>' : ''}${admin ? '' : histLines(x)}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
+${b('s','yes',x.s==='yes','베트남인 있음')}${b('s','no',x.s==='no','없음')}${b('s','away',x.s==='away','부재중')}
+${x.s === 'yes' ? ['m', '남성', 'f', '여성'].map((v, j, a) => j % 2 ? '' : `<div class="st"><span>${a[j + 1]}</span><span>${b(v,'-1',0,'−')}<span class="n">${num(x[v])}</span>${b(v,'1',0,'+')}</span></div>`).join('') : ''}
+<input data-id="${x.id}" value="${esc(x.memo)}" placeholder="메모">
+${x.s && x.d === '0' ? b('done','',0,'완료, 다음으로','ok') : ''}${isDone(x) ? b('revisit','',0,'재방문 추가','mv') : ''}${b('copy','',0,'주소 복사')}
+${admin ? `${visitList(x)}<input class="et" data-id="${x.id}" value="${esc(x.t)}" placeholder="상호명"><input class="ea" data-id="${x.id}" value="${esc(x.a)}" placeholder="주소">
+${b('edit','',0,'수정 저장','ok')}${b('pin','',placing===x.id,'핀 옮기기','mv')}${b('del','',0,'삭제','del')}` : ''}`;
+  const cls = `row${isDone(x) ? ' d' : i === n ? ' nx' : ''}`;
+  if (!admin) return `<div class="${cls}">${inner}</div>`;
+  const mv = (k, t, off) => `<button data-id="${x.id}" data-k="${k}" data-v="" aria-label="${k === 'up' ? '위로' : '아래로'}" class="mv"${off ? ' disabled' : ''}>${t}</button>`;
+  return `<div class="${cls} adm-row"><div class="mvs">${mv('up', '▲', i === 0)}${mv('down', '▼', i === len - 1)}</div><div class="bd">${inner}</div></div>`;
+}
 function draw() {
   const admin = auth.role === 'admin';
   let zone = D.team ? D.team.zones.join(', ') : '', rows = D.rows;
@@ -161,15 +177,8 @@ ${sorted().map(n => btn(`data-team="${i}" data-name="${esc(n)}"`, esc(n), t.memb
   $('info').textContent = admin ? '관리자' : D.team ? `${zone || '구역 미배정'} · 팀원: ${D.team.members.join(', ')}` : '아직 팀이 배정되지 않았어요';
   let prev = '';
   $('list').innerHTML = rows.map((x, i) => {
-    const b = (k, v, on, t, c) => btn(`data-id="${x.id}" data-k="${k}" data-v="${v}"`, t, on ? 'on' : c || '');
     const head = !admin && x.zone !== prev ? `<h2>${esc(x.zone)}</h2>` : ''; prev = x.zone;
-    return head + `<div class="row${isDone(x) ? ' d' : i === n ? ' nx' : ''}">${tag(x, i, n)}<b style="font-size:18px">${i + 1}. ${esc(ttl(x))}</b>${x.t ? '<br>' + esc(base(x.a)) : ''}${unit(x.a) ? '<br><span class="unit">' + esc(unit(x.a)) + '</span>' : ''}${admin ? '' : histLines(x)}${x.lat ? '' : ' <small>(지도 위치 없음)</small>'}<br>${maps(x.a)}<br>
-${b('s','yes',x.s==='yes','베트남인 있음')}${b('s','no',x.s==='no','없음')}${b('s','away',x.s==='away','부재중')}
-${x.s === 'yes' ? ['m', '남성', 'f', '여성'].map((v, i, a) => i % 2 ? '' : `<div class="st"><span>${a[i + 1]}</span><span>${b(v,'-1',0,'−')}<span class="n">${num(x[v])}</span>${b(v,'1',0,'+')}</span></div>`).join('') : ''}
-<input data-id="${x.id}" value="${esc(x.memo)}" placeholder="메모">
-${x.s && x.d === '0' ? b('done','',0,'완료, 다음으로','ok') : ''}${isDone(x) ? b('revisit','',0,'재방문 추가','mv') : ''}${b('copy','',0,'주소 복사')}
-${admin ? `${visitList(x)}<input class="et" data-id="${x.id}" value="${esc(x.t)}" placeholder="상호명"><input class="ea" data-id="${x.id}" value="${esc(x.a)}" placeholder="주소">
-${b('edit','',0,'수정 저장','ok')}${b('up','',0,'위로','mv')}${b('down','',0,'아래로','mv')}${b('pin','',placing===x.id,'핀 옮기기','mv')}${b('del','',0,'삭제','del')}` : ''}</div>`;
+    return head + cardHtml(x, i, n, admin, rows.length);
   }).join('');
   drawMap(rows, n, zone);
 }
@@ -223,7 +232,7 @@ $('big').onclick = () => {
   const w = $('mapWrap'); w.classList.toggle('big'); $('big').textContent = w.classList.contains('big') ? '지도 작게 보기' : '지도 크게 보기';
   setTimeout(() => { if (map) map.invalidateSize ? map.invalidateSize() : naver.maps.Event.trigger(map, 'resize'); fitted = ''; draw(); }, 50);
 };
-$('list').onclick = e => {
+const cardClick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const {id, k, v} = b.dataset, x = D.rows.find(r => r.id === id);
   if (k === 'up' || k === 'down') {
@@ -233,7 +242,7 @@ $('list').onclick = e => {
     return call({action: 'move', id, dir});
   }
   if (k === 'del') { if (sure(`'${ttl(x)}' 주소를 삭제할까요?`)) { D.rows = D.rows.filter(r => r !== x); shown = ''; draw(); call({action: 'del', id}); } return; }
-  if (k === 'pin') { placing = id; $('msg').textContent = '지도에서 정확한 위치를 누르세요'; return $('mapWrap').scrollIntoView(); }
+  if (k === 'pin') { placing = id; if (auth.role === 'admin' && x) { $('zone').value = x.zone; shown = ''; draw(); } $('msg').textContent = '지도에서 정확한 위치를 누르세요'; return $('mapWrap').scrollIntoView(); }
   if (k === 'revisit') {
     if (!confirm(`${hist(x).length + 2}차 방문을 시작할까요?`)) return;
     const h = hist(x); h.push(cur(x)); x.v = JSON.stringify(h); FIELDS.forEach(f => x[f] = ''); shown = ''; draw();
@@ -255,14 +264,17 @@ $('list').onclick = e => {
   x[k] = value; if (k === 's') x.d = value ? '0' : ''; shown = ''; draw(); call({action: 'set', id, key: k, value});
   if (k === 's') { call({action: 'set', id, key: 'd', value: x.d}); if (value === 'no' || value === 'away') setTimeout(() => autoDone(id, value), 1500); }
 };
-$('list').onchange = e => {
+const cardChange = e => {
   if (/\b(et|ea)\b/.test(e.target.className)) return;
   const x = D.rows.find(r => r.id === e.target.dataset.id); x.memo = e.target.value; shown = '';
   call({action: 'set', id: x.id, key: 'memo', value: x.memo});
 };
+$('list').onclick = cardClick; $('list').onchange = cardChange;
 const saveTeams = () => { shown = ''; draw(); call({action: 'teams', teams: D.teams}); };
 $('teams').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.edit !== undefined) { const z = b.dataset.edit; editZones.has(z) ? editZones.delete(z) : editZones.add(z); shown = ''; draw(); return; }
+  if (b.dataset.k) return cardClick(e);
   if (b.dataset.remove !== undefined) { if (!sure((+b.dataset.remove + 1) + '팀을 삭제할까요?')) return; D.teams.splice(+b.dataset.remove, 1); }
   else {
     const t = D.teams[+b.dataset.team], n = b.dataset.name, had = t.members.includes(n);
@@ -272,6 +284,7 @@ $('teams').onclick = e => {
   saveTeams();
 };
 $('teams').onchange = e => {
+  if (e.target.dataset.id) return cardChange(e);
   const t = D.teams[+e.target.dataset.team], z = [t.zones[0] || '', t.zones[1] || ''];
   z[+e.target.dataset.zi] = e.target.value; t.zones = [...new Set(z.filter(Boolean))]; saveTeams();
 };
